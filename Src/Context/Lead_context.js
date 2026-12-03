@@ -360,63 +360,82 @@ export const Leadprovider = ({children}) => {
       });
   };
 
-  const unAssign = async (formdata, props) => {
+  const removeAndReapplyLeadUsers = async ({
+    removeUrl,
+    reapplyUrl,
+    beginType,
+    successType,
+    errorType,
+    formdata,
+    reapplyFormData,
+    props,
+  }) => {
     var Token = await AsyncStorage.getItem('token');
-    dispatch({type: CANCEL_ASSIGN_BEGIN});
-    axios
-      .post(cancel_assign_url, formdata, {
-        headers: {
-          Accept: ACCEPT_HEADER,
-          Authorization: 'Bearer ' + Token,
-        },
-      })
-      .then(res => {
-        if (res.data.status === 'Token is Expired') {
+    const headers = {
+      Accept: ACCEPT_HEADER,
+      Authorization: 'Bearer ' + Token,
+    };
+    dispatch({type: beginType});
+    try {
+      const res = await axios.post(removeUrl, formdata, {headers});
+      if (res.data.status === 'Token is Expired') {
+        setLogout(props);
+        return;
+      }
+      if (res.data.success !== 1) {
+        dispatch({type: errorType});
+        SimpleToast.show(res.data.message);
+        return;
+      }
+      if (reapplyFormData) {
+        const reapplyRes = await axios.post(reapplyUrl, reapplyFormData, {
+          headers,
+        });
+        if (reapplyRes.data.status === 'Token is Expired') {
           setLogout(props);
-        } else {
-          if (res.data.success === 1) {
-            dispatch({type: CANCEL_ASSIGN_SUCCESS});
-            SimpleToast.show(res.data.message);
-            GetLeadList(props);
-          } else {
-            dispatch({type: CANCEL_ASSIGN_ERROR});
-            SimpleToast.show(res.data.message);
-          }
+          return;
         }
-      })
-      .catch(err => {
-        dispatch({type: CANCEL_ASSIGN_ERROR});
-      });
+        if (reapplyRes.data.success === 1) {
+          dispatch({type: successType});
+          SimpleToast.show(reapplyRes.data.message || res.data.message);
+        } else {
+          dispatch({type: errorType});
+          SimpleToast.show(reapplyRes.data.message);
+        }
+        GetLeadList(props);
+        return;
+      }
+      dispatch({type: successType});
+      SimpleToast.show(res.data.message);
+      GetLeadList(props);
+    } catch (err) {
+      dispatch({type: errorType});
+    }
   };
 
-  const Removecollaborator = async (formdata, props) => {
-    var Token = await AsyncStorage.getItem('token');
-    dispatch({type: REMOVE_COLLABORATOR_BEGIN});
-    axios
-      .post(remove_collaborator_url, formdata, {
-        headers: {
-          Accept: ACCEPT_HEADER,
-          Authorization: 'Bearer ' + Token,
-        },
-      })
-      .then(res => {
-        if (res.data.status === 'Token is Expired') {
-          setLogout(props);
-        } else {
-          if (res.data.success === 1) {
-            dispatch({type: REMOVE_COLLABORATOR_SUCCESS});
-            SimpleToast.show(res.data.message);
-            GetLeadList(props);
-          } else {
-            dispatch({type: REMOVE_COLLABORATOR_ERROR});
-            SimpleToast.show(res.data.message);
-          }
-        }
-      })
-      .catch(err => {
-        dispatch({type: REMOVE_COLLABORATOR_ERROR});
-      });
-  };
+  const unAssign = (formdata, props, reassignFormData = null) =>
+    removeAndReapplyLeadUsers({
+      removeUrl: cancel_assign_url,
+      reapplyUrl: leadassign_url,
+      beginType: CANCEL_ASSIGN_BEGIN,
+      successType: CANCEL_ASSIGN_SUCCESS,
+      errorType: CANCEL_ASSIGN_ERROR,
+      formdata,
+      reapplyFormData: reassignFormData,
+      props,
+    });
+
+  const Removecollaborator = (formdata, props, recollabFormData = null) =>
+    removeAndReapplyLeadUsers({
+      removeUrl: remove_collaborator_url,
+      reapplyUrl: leadcollaborator_url,
+      beginType: REMOVE_COLLABORATOR_BEGIN,
+      successType: REMOVE_COLLABORATOR_SUCCESS,
+      errorType: REMOVE_COLLABORATOR_ERROR,
+      formdata,
+      reapplyFormData: recollabFormData,
+      props,
+    });
 
   const Convertcustomer = async (formdata, props) => {
     var Token = await AsyncStorage.getItem('token');

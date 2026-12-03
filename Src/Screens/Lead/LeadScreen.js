@@ -23,7 +23,7 @@ import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityI
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import {useLeadContext} from '../../Context/Lead_context';
 import Modal from 'react-native-modal';
-import {Dropdown} from 'react-native-element-dropdown';
+import {MultiSelect} from 'react-native-element-dropdown';
 import DateTimePickerModal from 'react-native-modal-datetime-picker';
 import moment from 'moment';
 import SimpleToast from 'react-native-simple-toast';
@@ -72,14 +72,20 @@ const LeadScreen = props => {
   const [followupstatus, setFollowUpStatus] = useState(1);
 
   const [assignmodal, setAssignModal] = useState(false);
-  const [assignstatus, setassignStatus] = useState('');
+  const [assignstatus, setassignStatus] = useState([]);
+  const [isEditAssign, setIsEditAssign] = useState(false);
+  const assignSelectRef = useRef(null);
 
   const [collaboratormodal, setCollaboratorModal] = useState(false);
-  const [collaboratorstatus, setCollaboratorStatus] = useState('');
+  const [collaboratorstatus, setCollaboratorStatus] = useState([]);
+  const [isEditCollab, setIsEditCollab] = useState(false);
+  const collabSelectRef = useRef(null);
 
   const [removeassignmodal, setRemoveAssignModal] = useState(false);
+  const [removeAssignTarget, setRemoveAssignTarget] = useState(null);
   const [removecollaboratornmodal, setRemoveCollaboratorModal] =
     useState(false);
+  const [removeCollabTarget, setRemoveCollabTarget] = useState(null);
   const [consvertcustomermodal, setConsvertCustomerModal] = useState(false);
 
   const [getcancelreason, setCancelReason] = useState('');
@@ -101,9 +107,6 @@ const LeadScreen = props => {
       Getsalesperson(props);
     }, []),
   );
-  useEffect(() => {
-    console.log('=== LEAD LIST COUNT ===', leadlist?.length);
-  }, [leadlist]);
 
   useEffect(() => {
     if (leadlist && leadlist.length > 0) {
@@ -163,8 +166,110 @@ const LeadScreen = props => {
     );
   };
 
+  const getSalesPersonChips = useCallback(
+    (usersArray, idsArray, rawIds, relationObj) => {
+      if (Array.isArray(usersArray) && usersArray.length > 0) {
+        return usersArray.map(p => ({
+          id: String(p?.id ?? ''),
+          name: p?.name || '',
+        }));
+      }
+      if (Array.isArray(relationObj) && relationObj.length > 0) {
+        return relationObj.map(p => ({
+          id: String(p?.id ?? ''),
+          name: p?.name || '',
+        }));
+      }
+      const idSource =
+        Array.isArray(idsArray) && idsArray.length > 0
+          ? idsArray.join(',')
+          : rawIds;
+      if (!idSource) return [];
+      const idList = String(idSource)
+        .split(',')
+        .map(id => id.trim())
+        .filter(Boolean);
+      return idList.map(id => {
+        const matched = salespersonlist?.find(sp => String(sp?.id) === id);
+        const name =
+          matched?.name ||
+          (relationObj && String(relationObj?.id) === id
+            ? relationObj?.name
+            : '') ||
+          (idList.length === 1 ? relationObj?.name || '' : '');
+        return {id, name: name || id};
+      });
+    },
+    [salespersonlist],
+  );
+
+  const renderAssignedPersonChips = (list, chipColor, onRemovePress) =>
+    list.map((person, idx) => {
+      const remainingIds = list
+        .filter((_, i) => i !== idx)
+        .map(p => p.id)
+        .filter(Boolean);
+      return (
+        <View
+          key={`${person.id}-${idx}`}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            backgroundColor: chipColor,
+            borderRadius: 15,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            marginRight: 6,
+            marginVertical: 3,
+          }}>
+          <Text
+            style={{
+              color: colors.white,
+              fontFamily: 'NunitoSans_10pt-Bold',
+              fontSize: 13,
+              marginRight: 5,
+            }}>
+            {person.name}
+          </Text>
+          <TouchableOpacity onPress={() => onRemovePress(person, remainingIds)}>
+            <MaterialIcons name="cancel" color={colors.white} size={18} />
+          </TouchableOpacity>
+        </View>
+      );
+    });
+
+  const toSelectedSalesPersonIds = useCallback(
+    persons =>
+      persons
+        .map(p => {
+          const matched = salespersonlist?.find(
+            sp => String(sp?.id) === String(p?.id),
+          );
+          return matched ? matched.id : p?.id;
+        })
+        .filter(id => id !== undefined && id !== null && id !== ''),
+    [salespersonlist],
+  );
+
   const renderItem = useCallback(
     ({item, index}) => {
+      const assignedPersons = getSalesPersonChips(
+        item?.assigned_users,
+        item?.lead_assign_sales_person_ids,
+        item?.lead_assign_sales_person_id,
+        item?.assign_to,
+      );
+      const collaboratorPersons = getSalesPersonChips(
+        item?.collaborators,
+        item?.lead_collaborator_sales_person_ids,
+        item?.lead_collaborator_sales_person_id,
+        item?.collaborator_to,
+      );
+      const isAssigned =
+        assignedPersons.length > 0 || Boolean(item?.lead_assign_sales_person_id);
+      const hasCollaborator =
+        collaboratorPersons.length > 0 ||
+        Boolean(item?.lead_collaborator_sales_person_id);
       return (
         <View
           style={{
@@ -252,49 +357,55 @@ const LeadScreen = props => {
           <View
             style={{
               flexDirection: 'row',
+              flexWrap: 'wrap',
               alignItems: 'center',
               marginHorizontal: '2%',
               marginTop: metrics.HEIGHT * 0.015,
             }}>
-            {item?.lead_assign_sales_person_id ? (
+            {isAssigned ? (
               <>
                 <Text
                   style={{
                     color: colors.themecolor,
                     fontFamily: 'NunitoSans_10pt-ExtraBold',
                     fontSize: 16,
+                    marginRight: 4,
                   }}>
-                  Assign To :{' '}
+                  Assign To :
                 </Text>
-
-                <Text
-                  style={{
-                    color: colors.black,
-                    fontFamily: 'NunitoSans_10pt-ExtraBold',
-                    fontSize: 16,
-                  }}>
-                  {item?.assign_to?.name || ''}
-                </Text>
-
+                {renderAssignedPersonChips(
+                  assignedPersons,
+                  colors.themecolor,
+                  (person, remainingIds) => {
+                    setMainId(item?.id);
+                    setRemoveAssignTarget({
+                      name: person.name,
+                      remainingIds,
+                    });
+                    setRemoveAssignModal(true);
+                  },
+                )}
                 <TouchableOpacity
                   onPress={() => {
                     setMainId(item?.id);
-                    setRemoveAssignModal(true);
+                    setassignStatus(toSelectedSalesPersonIds(assignedPersons));
+                    setIsEditAssign(true);
+                    setAssignModal(true);
                   }}
                   style={{
-                    marginHorizontal: '2%',
+                    padding: 4,
+                    marginLeft: 2,
+                    marginVertical: 3,
                   }}>
-                  <MaterialIcons
-                    name="cancel"
-                    color={colors.themecolor1}
-                    size={25}
-                  />
+                  <Feather name="edit" size={18} color={colors.themecolor} />
                 </TouchableOpacity>
               </>
             ) : (
               <TouchableOpacity
                 onPress={() => {
                   setMainId(item?.id);
+                  setassignStatus([]);
+                  setIsEditAssign(false);
                   setAssignModal(true);
                 }}
                 style={{
@@ -318,49 +429,57 @@ const LeadScreen = props => {
           <View
             style={{
               flexDirection: 'row',
+              flexWrap: 'wrap',
               alignItems: 'center',
               marginHorizontal: '2%',
               marginTop: metrics.HEIGHT * 0.015,
             }}>
-            {item?.lead_collaborator_sales_person_id ? (
+            {hasCollaborator ? (
               <>
                 <Text
                   style={{
                     color: colors.themecolor,
                     fontFamily: 'NunitoSans_10pt-ExtraBold',
                     fontSize: 16,
+                    marginRight: 4,
                   }}>
-                  Collaborator To :{' '}
+                  Collaborator To :
                 </Text>
-
-                <Text
-                  style={{
-                    color: colors.black,
-                    fontFamily: 'NunitoSans_10pt-ExtraBold',
-                    fontSize: 16,
-                  }}>
-                  {item?.collaborator_to?.name || ''}
-                </Text>
-
+                {renderAssignedPersonChips(
+                  collaboratorPersons,
+                  '#5867DD',
+                  (person, remainingIds) => {
+                    setMainId(item?.id);
+                    setRemoveCollabTarget({
+                      name: person.name,
+                      remainingIds,
+                    });
+                    setRemoveCollaboratorModal(true);
+                  },
+                )}
                 <TouchableOpacity
                   onPress={() => {
                     setMainId(item?.id);
-                    setRemoveCollaboratorModal(true);
+                    setCollaboratorStatus(
+                      toSelectedSalesPersonIds(collaboratorPersons),
+                    );
+                    setIsEditCollab(true);
+                    setCollaboratorModal(true);
                   }}
                   style={{
-                    marginHorizontal: '2%',
+                    padding: 4,
+                    marginLeft: 2,
+                    marginVertical: 3,
                   }}>
-                  <MaterialIcons
-                    name="cancel"
-                    color={colors.themecolor1}
-                    size={25}
-                  />
+                  <Feather name="edit" size={18} color="#5867DD" />
                 </TouchableOpacity>
               </>
             ) : (
               <TouchableOpacity
                 onPress={() => {
                   setMainId(item?.id);
+                  setCollaboratorStatus([]);
+                  setIsEditCollab(false);
                   setCollaboratorModal(true);
                 }}
                 style={{
@@ -578,7 +697,7 @@ const LeadScreen = props => {
               flexDirection: 'row',
               alignItems: 'center',
             }}>
-            {item?.lead_assign_sales_person_id ? (
+            {isAssigned ? (
               <>
                 {item?.is_customer === 'false' ||
                 item?.is_customer === false ? (
@@ -613,7 +732,7 @@ const LeadScreen = props => {
               </>
             ) : null}
 
-            {item?.lead_assign_sales_person_id ? (
+            {isAssigned ? (
               <>
                 <TouchableOpacity
                   onPress={() => {
@@ -668,7 +787,7 @@ const LeadScreen = props => {
               }}>
               <AntDesign name="eye" size={25} color={colors.black} />
             </TouchableOpacity>
-            {item?.lead_assign_sales_person_id ? null : (
+            {isAssigned ? null : (
               <>
                 <TouchableOpacity
                   onPress={() => {
@@ -710,7 +829,12 @@ const LeadScreen = props => {
         </View>
       );
     },
-    [convert_customer_loading, props.navigation],
+    [
+      convert_customer_loading,
+      getSalesPersonChips,
+      props.navigation,
+      toSelectedSalesPersonIds,
+    ],
   );
 
   const onRefresh = () => {
@@ -738,29 +862,46 @@ const LeadScreen = props => {
   };
 
   const AddAssignCheck = () => {
-    if (!assignstatus) {
+    if (!assignstatus || assignstatus.length === 0) {
       SimpleToast.show('Select Sales Person');
     } else {
       const formdata = new FormData();
       formdata.append('id', mainid);
-      formdata.append('lead_assign_sales_person_id', assignstatus);
-      AddAssign(formdata, props);
+      formdata.append('lead_assign_sales_person_id', assignstatus.join(','));
+      if (isEditAssign) {
+        const cancelFormData = new FormData();
+        cancelFormData.append('id', mainid);
+        unAssign(cancelFormData, props, formdata);
+      } else {
+        AddAssign(formdata, props);
+      }
       setAssignModal(false);
-      setassignStatus('');
+      setassignStatus([]);
+      setIsEditAssign(false);
       setMainId('');
     }
   };
 
   const AddCollaboratorCheck = () => {
-    if (!collaboratorstatus) {
+    if (!collaboratorstatus || collaboratorstatus.length === 0) {
       SimpleToast.show('Select Sales Person');
     } else {
       const formdata = new FormData();
       formdata.append('id', mainid);
-      formdata.append('lead_collaborator_sales_person_id', collaboratorstatus);
-      AddCollaborator(formdata, props);
+      formdata.append(
+        'lead_collaborator_sales_person_id',
+        collaboratorstatus.join(','),
+      );
+      if (isEditCollab) {
+        const removeFormData = new FormData();
+        removeFormData.append('id', mainid);
+        Removecollaborator(removeFormData, props, formdata);
+      } else {
+        AddCollaborator(formdata, props);
+      }
       setCollaboratorModal(false);
-      setCollaboratorStatus('');
+      setCollaboratorStatus([]);
+      setIsEditCollab(false);
       setMainId('');
     }
   };
@@ -925,27 +1066,45 @@ const LeadScreen = props => {
   };
 
   const UnAssigncheck = () => {
-    const formdata = new FormData();
-    formdata.append('id', mainid);
-    unAssign(formdata, props);
-
-    if (cancel_assign_loading === false) {
-    } else {
-      setMainId('');
-      setRemoveAssignModal(false);
+    const cancelFormData = new FormData();
+    cancelFormData.append('id', mainid);
+    let reassignFormData = null;
+    if (
+      removeAssignTarget?.remainingIds &&
+      removeAssignTarget.remainingIds.length > 0
+    ) {
+      reassignFormData = new FormData();
+      reassignFormData.append('id', mainid);
+      reassignFormData.append(
+        'lead_assign_sales_person_id',
+        removeAssignTarget.remainingIds.join(','),
+      );
     }
+    unAssign(cancelFormData, props, reassignFormData);
+    setMainId('');
+    setRemoveAssignTarget(null);
+    setRemoveAssignModal(false);
   };
 
   const Removecollaboratorcheck = () => {
-    const formdata = new FormData();
-    formdata.append('id', mainid);
-    Removecollaborator(formdata, props);
-
-    if (remove_collaborator_loading === false) {
-    } else {
-      setMainId('');
-      setRemoveCollaboratorModal(false);
+    const removeFormData = new FormData();
+    removeFormData.append('id', mainid);
+    let recollabFormData = null;
+    if (
+      removeCollabTarget?.remainingIds &&
+      removeCollabTarget.remainingIds.length > 0
+    ) {
+      recollabFormData = new FormData();
+      recollabFormData.append('id', mainid);
+      recollabFormData.append(
+        'lead_collaborator_sales_person_id',
+        removeCollabTarget.remainingIds.join(','),
+      );
     }
+    Removecollaborator(removeFormData, props, recollabFormData);
+    setMainId('');
+    setRemoveCollabTarget(null);
+    setRemoveCollaboratorModal(false);
   };
 
   const Convertcustomercheck = () => {
@@ -960,6 +1119,175 @@ const LeadScreen = props => {
       setConsvertCustomerModal(false);
     }
   };
+
+  const renderSalesPersonMultiSelect = (
+    selectedValues,
+    setSelectedValues,
+    selectRef,
+  ) => (
+    <View style={{marginHorizontal: '2%'}}>
+      <MultiSelect
+        ref={selectRef}
+        style={{
+          height: 50,
+          marginBottom: '2%',
+          backgroundColor: '#fff',
+          borderRadius: 8,
+          paddingHorizontal: 8,
+          marginTop: '2%',
+          borderColor: colors.themecolor,
+          borderWidth: 1,
+        }}
+        maxHeight={260}
+        placeholderStyle={{
+          paddingHorizontal: '3%',
+          color: selectedValues.length > 0 ? colors.black : colors.themecolor,
+          fontSize: 15,
+          fontFamily:
+            selectedValues.length > 0
+              ? 'NunitoSans_10pt-ExtraBold'
+              : 'NunitoSans_10pt-SemiBold',
+        }}
+        dropdownPosition="auto"
+        itemContainerStyle={{
+          backgroundColor: colors.white,
+        }}
+        activeColor={'#e3edff'}
+        search
+        searchPlaceholder="Enter Sales Person Name"
+        data={salespersonlist}
+        labelField="name"
+        valueField="id"
+        placeholder={
+          selectedValues.length > 0
+            ? `${selectedValues.length} Sales Person Selected`
+            : 'Select Sales Person'
+        }
+        value={selectedValues}
+        onChange={item => {
+          setSelectedValues(item);
+        }}
+        renderInputSearch={onSearch => (
+          <View
+            style={{
+              borderBottomWidth: 1,
+              borderBottomColor: '#e0e0e0',
+              backgroundColor: colors.whitesomke,
+            }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: 12,
+                paddingTop: 10,
+                paddingBottom: 6,
+              }}>
+              <Text
+                style={{
+                  color: colors.themecolor,
+                  fontFamily: 'NunitoSans_10pt-ExtraBold',
+                  fontSize: 13,
+                }}>
+                {`Select Sales Person (${selectedValues.length} selected)`}
+              </Text>
+              <TouchableOpacity
+                onPress={() => selectRef.current?.close?.()}
+                style={{
+                  backgroundColor: colors.themecolor,
+                  paddingHorizontal: 12,
+                  paddingVertical: 5,
+                  borderRadius: 6,
+                }}>
+                <Text
+                  style={{
+                    color: colors.white,
+                    fontFamily: 'NunitoSans_10pt-ExtraBold',
+                    fontSize: 12,
+                  }}>
+                  Done
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              placeholder="Enter Sales Person Name"
+              placeholderTextColor="gray"
+              onChangeText={onSearch}
+              style={{
+                height: 40,
+                marginHorizontal: 10,
+                marginBottom: 8,
+                paddingHorizontal: 10,
+                borderWidth: 1,
+                borderColor: '#ccc',
+                borderRadius: 6,
+                backgroundColor: colors.white,
+                color: colors.black,
+                fontSize: 14,
+              }}
+            />
+          </View>
+        )}
+        renderItem={(item, selected) => (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              backgroundColor: selected ? '#e3edff' : colors.white,
+              borderBottomWidth: 0.5,
+              borderBottomColor: '#eee',
+            }}>
+            <MaterialIcons
+              name={selected ? 'check-box' : 'check-box-outline-blank'}
+              size={22}
+              color={selected ? colors.themecolor : '#888'}
+              style={{marginRight: 10}}
+            />
+            <Text
+              style={{
+                flex: 1,
+                color: selected ? colors.themecolor : colors.black,
+                fontFamily: selected
+                  ? 'NunitoSans_10pt-ExtraBold'
+                  : 'NunitoSans_10pt-SemiBold',
+                fontSize: 15,
+              }}>
+              {item?.name}
+            </Text>
+          </View>
+        )}
+        renderSelectedItem={(item, unSelect) => (
+          <TouchableOpacity
+            onPress={() => unSelect && unSelect(item)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: colors.whitesomke,
+              borderColor: colors.themecolor,
+              borderWidth: 1,
+              borderRadius: 14,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              marginRight: 6,
+              marginTop: 6,
+            }}>
+            <Text
+              style={{
+                color: colors.black,
+                fontFamily: 'NunitoSans_10pt-SemiBold',
+                fontSize: 13,
+                marginRight: 5,
+              }}>
+              {item?.name}
+            </Text>
+            <MaterialIcons name="cancel" size={16} color={colors.themecolor} />
+          </TouchableOpacity>
+        )}
+      />
+    </View>
+  );
   return (
     <View
       style={{
@@ -1136,8 +1464,16 @@ const LeadScreen = props => {
           {/* remove assign modal */}
           <Modal
             isVisible={removeassignmodal}
-            onBackButtonPress={() => setRemoveAssignModal(false)}
-            onBackdropPress={() => setRemoveAssignModal(false)}>
+            onBackButtonPress={() => {
+              setMainId('');
+              setRemoveAssignTarget(null);
+              setRemoveAssignModal(false);
+            }}
+            onBackdropPress={() => {
+              setMainId('');
+              setRemoveAssignTarget(null);
+              setRemoveAssignModal(false);
+            }}>
             <View
               style={{
                 flex: 1,
@@ -1169,7 +1505,9 @@ const LeadScreen = props => {
                       marginBottom: 20,
                       color: colors.black,
                     }}>
-                    Are you sure you want to UNASSIGN this lead?
+                    {removeAssignTarget?.name
+                      ? `Are you sure you want to remove ${removeAssignTarget.name}?`
+                      : 'Are you sure you want to UNASSIGN this lead?'}
                   </Text>
                 </View>
 
@@ -1212,6 +1550,7 @@ const LeadScreen = props => {
                   <TouchableOpacity
                     onPress={() => {
                       setMainId('');
+                      setRemoveAssignTarget(null);
                       setRemoveAssignModal(false);
                     }}
                     style={{
@@ -1237,8 +1576,16 @@ const LeadScreen = props => {
           {/* remove collaborator modal */}
           <Modal
             isVisible={removecollaboratornmodal}
-            onBackButtonPress={() => setRemoveCollaboratorModal(false)}
-            onBackdropPress={() => setRemoveCollaboratorModal(false)}>
+            onBackButtonPress={() => {
+              setMainId('');
+              setRemoveCollabTarget(null);
+              setRemoveCollaboratorModal(false);
+            }}
+            onBackdropPress={() => {
+              setMainId('');
+              setRemoveCollabTarget(null);
+              setRemoveCollaboratorModal(false);
+            }}>
             <View
               style={{
                 flex: 1,
@@ -1270,7 +1617,9 @@ const LeadScreen = props => {
                       marginBottom: 20,
                       color: colors.black,
                     }}>
-                    Are you sure you want to remove collaborator?
+                    {removeCollabTarget?.name
+                      ? `Are you sure you want to remove ${removeCollabTarget.name}?`
+                      : 'Are you sure you want to remove collaborator?'}
                   </Text>
                 </View>
 
@@ -1313,6 +1662,7 @@ const LeadScreen = props => {
                   <TouchableOpacity
                     onPress={() => {
                       setMainId('');
+                      setRemoveCollabTarget(null);
                       setRemoveCollaboratorModal(false);
                     }}
                     style={{
@@ -1731,8 +2081,16 @@ const LeadScreen = props => {
           {/* Assign to Modal */}
           <Modal
             isVisible={assignmodal}
-            onBackButtonPress={() => setAssignModal(false)}
-            onBackdropPress={() => setAssignModal(false)}>
+            onBackButtonPress={() => {
+              setassignStatus([]);
+              setIsEditAssign(false);
+              setAssignModal(false);
+            }}
+            onBackdropPress={() => {
+              setassignStatus([]);
+              setIsEditAssign(false);
+              setAssignModal(false);
+            }}>
             <View
               style={{
                 flex: 1,
@@ -1763,6 +2121,9 @@ const LeadScreen = props => {
                 <View
                   style={{
                     marginHorizontal: '5%',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
                   }}>
                   <Text
                     style={{
@@ -1772,52 +2133,22 @@ const LeadScreen = props => {
                     }}>
                     Sales Person<Text style={{color: 'red'}}>*</Text>
                   </Text>
+                  {assignstatus.length > 0 ? (
+                    <Text
+                      style={{
+                        color: colors.themecolor,
+                        fontSize: 14,
+                        fontFamily: 'NunitoSans_10pt-ExtraBold',
+                      }}>
+                      {assignstatus.length} Selected
+                    </Text>
+                  ) : null}
                 </View>
-                <View style={{}}>
-                  <Dropdown
-                    style={{
-                      height: 50,
-                      marginBottom: '5%',
-                      backgroundColor: '#fff',
-                      borderRadius: 8,
-                      paddingHorizontal: 8,
-                      marginTop: '2%',
-                      borderColor: colors.themecolor,
-                      borderWidth: 1,
-                      marginHorizontal: '2%',
-                    }}
-                    placeholderStyle={{
-                      paddingHorizontal: '3%',
-                      color: colors.themecolor,
-                      fontSize: 15,
-                      fontFamily: 'NunitoSans_10pt-SemiBold',
-                    }}
-                    selectedTextStyle={{
-                      color: colors.black,
-                      fontSize: 16,
-                      fontFamily: 'NunitoSans_10pt-SemiBold',
-                      paddingHorizontal: '3%',
-                    }}
-                    dropdownPosition="auto"
-                    itemContainerStyle={{
-                      backgroundColor: colors.whitesomke,
-                    }}
-                    itemTextStyle={{
-                      color: colors.themecolor,
-                      fontFamily: 'NunitoSans_10pt-SemiBold',
-                    }}
-                    search
-                    searchPlaceholder="Enter Sales Person Name"
-                    data={salespersonlist}
-                    labelField="name"
-                    valueField="id"
-                    placeholder={'Select Sales Person'}
-                    value={assignstatus}
-                    onChange={item => {
-                      setassignStatus(item.id);
-                    }}
-                  />
-                </View>
+                {renderSalesPersonMultiSelect(
+                  assignstatus,
+                  setassignStatus,
+                  assignSelectRef,
+                )}
 
                 <View
                   style={{
@@ -1856,7 +2187,8 @@ const LeadScreen = props => {
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => {
-                      setassignStatus('');
+                      setassignStatus([]);
+                      setIsEditAssign(false);
                       setAssignModal(false);
                     }}
                     style={{
@@ -1887,8 +2219,16 @@ const LeadScreen = props => {
           {/* Collaborator To Modal */}
           <Modal
             isVisible={collaboratormodal}
-            onBackButtonPress={() => setCollaboratorModal(false)}
-            onBackdropPress={() => setCollaboratorModal(false)}>
+            onBackButtonPress={() => {
+              setCollaboratorStatus([]);
+              setIsEditCollab(false);
+              setCollaboratorModal(false);
+            }}
+            onBackdropPress={() => {
+              setCollaboratorStatus([]);
+              setIsEditCollab(false);
+              setCollaboratorModal(false);
+            }}>
             <View
               style={{
                 flex: 1,
@@ -1919,6 +2259,9 @@ const LeadScreen = props => {
                 <View
                   style={{
                     marginHorizontal: '5%',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
                   }}>
                   <Text
                     style={{
@@ -1928,52 +2271,22 @@ const LeadScreen = props => {
                     }}>
                     Sales Person<Text style={{color: 'red'}}>*</Text>
                   </Text>
+                  {collaboratorstatus.length > 0 ? (
+                    <Text
+                      style={{
+                        color: colors.themecolor,
+                        fontSize: 14,
+                        fontFamily: 'NunitoSans_10pt-ExtraBold',
+                      }}>
+                      {collaboratorstatus.length} Selected
+                    </Text>
+                  ) : null}
                 </View>
-                <View style={{}}>
-                  <Dropdown
-                    style={{
-                      height: 50,
-                      marginBottom: '5%',
-                      backgroundColor: '#fff',
-                      borderRadius: 8,
-                      paddingHorizontal: 8,
-                      marginTop: '2%',
-                      borderColor: colors.themecolor,
-                      borderWidth: 1,
-                      marginHorizontal: '2%',
-                    }}
-                    placeholderStyle={{
-                      paddingHorizontal: '3%',
-                      color: colors.themecolor,
-                      fontSize: 15,
-                      fontFamily: 'NunitoSans_10pt-SemiBold',
-                    }}
-                    selectedTextStyle={{
-                      color: colors.black,
-                      fontSize: 16,
-                      fontFamily: 'NunitoSans_10pt-SemiBold',
-                      paddingHorizontal: '3%',
-                    }}
-                    dropdownPosition="auto"
-                    itemContainerStyle={{
-                      backgroundColor: colors.whitesomke,
-                    }}
-                    itemTextStyle={{
-                      color: colors.themecolor,
-                      fontFamily: 'NunitoSans_10pt-SemiBold',
-                    }}
-                    search
-                    searchPlaceholder="Enter Sales Person Name"
-                    data={salespersonlist}
-                    labelField="name"
-                    valueField="id"
-                    placeholder={'Select Sales Person'}
-                    value={collaboratorstatus}
-                    onChange={item => {
-                      setCollaboratorStatus(item.id);
-                    }}
-                  />
-                </View>
+                {renderSalesPersonMultiSelect(
+                  collaboratorstatus,
+                  setCollaboratorStatus,
+                  collabSelectRef,
+                )}
 
                 <View
                   style={{
@@ -2012,7 +2325,8 @@ const LeadScreen = props => {
                   </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => {
-                      setCollaboratorStatus('');
+                      setCollaboratorStatus([]);
+                      setIsEditCollab(false);
                       setCollaboratorModal(false);
                     }}
                     style={{

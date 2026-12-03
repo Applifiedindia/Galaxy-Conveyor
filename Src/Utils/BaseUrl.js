@@ -1,4 +1,6 @@
 export const BASE_URL = 'https://gcbend.galaxyconveyors.com/api/v1/';
+// export const BASE_URL = 'http://192.168.1.71:8080/api/v1/';
+
 export const ACCEPT_HEADER = 'application/x.galaxychain.v1+json';
 
 export const login_check_url = BASE_URL + 'login';
